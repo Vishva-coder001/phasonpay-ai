@@ -1,0 +1,132 @@
+// prisma/schema.prisma
+// PhasonPay AI — merchant-service database schema
+// All monetary values are Int (paise). No floating point.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+// ── Enums ──────────────────────────────────────────────────────────────────
+
+enum OrderStatus {
+  PENDING
+  PENDING_APPROVAL
+  COMPLETED
+  REJECTED
+}
+
+enum GateRuleType {
+  max_spend
+  sku_whitelist
+  single_txn_limit
+}
+
+enum GateActionOnFail {
+  reject
+  flag_for_review
+}
+
+enum AuditActor {
+  buyer_agent
+  gate_engine
+  razorpay
+  admin
+}
+
+enum PaymentMode {
+  autonomous
+  manual_approval
+}
+
+// ── Models ─────────────────────────────────────────────────────────────────
+
+model CatalogItem {
+  id          String   @id @default(uuid())
+  name        String
+  priceInPaise Int
+  currency    String   @default("INR")
+  category    String
+  attributes  Json     @default("{}")
+  stock       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders Order[]
+}
+
+model GateRule {
+  id           String          @id @default(uuid())
+  type         GateRuleType
+  // For max_spend / single_txn_limit: a number (in paise). For sku_whitelist: string[] of allowed SKUs.
+  threshold    Json
+  actionOnFail GateActionOnFail
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+}
+
+model Order {
+  id                String      @id @default(uuid())
+  orderRef          String?     @unique
+  runId             String?
+  catalogItemId     String
+  catalogItem       CatalogItem @relation(fields: [catalogItemId], references: [id])
+  amount            Int
+  status            OrderStatus @default(PENDING)
+  razorpayOrderId   String?
+  razorpayPaymentId String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  auditLogEntries AuditLogEntry[]
+
+  @@index([runId])
+}
+
+model PaymentChallengeRecord {
+  id        String   @id @default(uuid())
+  orderRef  String   @unique
+  amount    Int
+  currency  String   @default("INR")
+  expiresAt DateTime
+  confirmed Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLogEntry {
+  id            String     @id @default(uuid())
+  timestamp     DateTime   @default(now())
+  actor         AuditActor
+  decision      String
+  reason        String
+  linkedOrderId String?
+  order         Order?     @relation(fields: [linkedOrderId], references: [id])
+}
+
+model BuyerRunLog {
+  id                      String   @id @default(uuid())
+  runId                   String   @unique
+  budgetStart             Int
+  budgetRemaining         Int
+  briefSnapshot           Json
+  consecutiveRejections   Int      @default(0)
+  startedAt               DateTime @default(now())
+  endedAt                 DateTime?
+}
+
+model MerchantSettings {
+  id                       String      @id @default(uuid())
+  paymentMode              PaymentMode @default(autonomous)
+  maxSpendPerTxn           Int         @default(500000)   // 5000 INR in paise
+  maxSpendPerRun           Int         @default(2000000)  // 20000 INR in paise
+  maxTxnPerRun             Int         @default(5)
+  killSwitchActive         Boolean     @default(false)
+  consecutiveRejectionLimit Int        @default(3)
+  createdAt                DateTime    @default(now())
+  updatedAt                DateTime    @updatedAt
+}

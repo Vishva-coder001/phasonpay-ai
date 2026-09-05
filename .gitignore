@@ -1,0 +1,12 @@
+.agents/
+.claude/
+.freebuff/
+skills-lock.json
+node_modules/
+.next/
+cookies.txt
+*.tsbuildinfo
+.env
+.env.local
+merchant-service/.env
+buyer-agent/.env
